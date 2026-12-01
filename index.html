@@ -496,6 +496,92 @@ tbody tr:hover td { background: rgba(255,255,255,0.02); }
 <script>
 let DATA = null;
 let OPT_DATA = null;
+let FINAL_MODELS = null;   // final_models.json (make_final_models.py): Scheme1 DMSO variations, 3 x 100 ns MD each
+// 100 ns table rows whose dipole moment is not reported
+const MD_HIDE_DIPOLE = { DMSO: ['Swarm_8/v0'] };
+const VAR_PROPS = ['Density', 'Heat_of_Vaporization', 'Surface_Tension'];
+
+// Per-temperature stats of one variation: mean ± std over its 3 MD runs; errors are |%| like opt_run.json
+function finalModelStats(m) {
+  const mean = a => a.reduce((x, y) => x + y, 0) / a.length;
+  const std  = a => { const mu = mean(a); return Math.sqrt(a.reduce((x, y) => x + (y - mu) ** 2, 0) / (a.length - 1)); };
+  const out = {};
+  for (const [T, props] of Object.entries(m.temps)) {
+    out[T] = {};
+    const perRun = props[Object.keys(props)[0]].values.map(() => []);
+    for (const [p, d] of Object.entries(props)) {
+      const signed = d.values.map(v => 100 * (v - d.target) / d.target);
+      signed.forEach((e, i) => perRun[i].push(Math.abs(e)));
+      out[T][p] = { values: d.values, mean: mean(d.values), std: std(d.values), errs: signed.map(Math.abs),
+                    err: mean(signed.map(Math.abs)), signed: mean(signed) };
+    }
+    const me = perRun.map(mean);
+    out[T].mean_err = { values: me, mean: mean(me), std: std(me) };
+  }
+  return out;
+}
+const varLabelHtml = m => m.label.replace('ΔHvap', 'ΔH<sub>vap</sub>');
+// Force-field parameter rows of the variations table: [label, unit, getter]; "fixed" when equal in every variation
+const VAR_PARAM_ROWS = [
+  ['MS2 bead mass',                     'g mol⁻¹',          m => m.masses.MS2],
+  ['OCB bead mass',                     'g mol⁻¹',          m => m.masses.OCB],
+  ['MS2 ε',                             'kcal mol⁻¹',       m => m.params.MS2_epsilon],
+  ['MS2 R<sub>min</sub>/2',             'Å',                m => m.params.MS2_rminby2],
+  ['OCB ε',                             'kcal mol⁻¹',       m => m.params.OCB_epsilon],
+  ['OCB R<sub>min</sub>/2',             'Å',                m => m.params.OCB_rminby2],
+  ['MS2–OCB ε (NBFIX)',                 'kcal mol⁻¹',       m => m.params.MS2_OCB_epsilon],
+  ['MS2–OCB R<sub>min</sub> (NBFIX)',   'Å',                m => m.params.MS2_OCB_rmin],
+  ['MS2–OCB bond K<sub>b</sub>',        'kcal mol⁻¹ Å⁻²',   m => m.params.MS2_OCB_kb],
+  ['MS2–OCB bond b<sub>0</sub>',        'Å',                m => m.params.MS2_OCB_bl],
+];
+const fmtParam = v => String(v).replace(/^-/, '−');
+const paramStatus = (models, get) => models.every(m => get(m) === get(models[0])) ? 'fixed' : 'optimized';
+
+// Note under the Scheme1 DMSO Variations table (all numbers from final_models.json)
+function variationNote(models) {
+  const st = models.map(finalModelStats);
+  const temps = Object.keys(models[0].temps);
+  const iD = models.findIndex(m => m.key === 'good_density'), iS = models.findIndex(m => m.key === 'good_st');
+  if (iD < 0 || iS < 0) return '';
+  const sgn = (i, p) => temps.map(T => { const v = st[i][T][p].signed; return (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(1); }).join(' / ') + '%';
+  return `Two uncharged 2-bead variations of the DMSO Scheme1 model (MS2–OCB mapping, no dummy beads, all charges 0) from the Fork 8 optimization.
+    Each was checked with 3 independent 100 ns MD runs (different seeds); ± is the standard deviation over these 3 runs.
+    Errors (${temps.join(' / ')}): <b>${varLabelHtml(models[iD])}</b>: density ${sgn(iD, 'Density')}, ΔH<sub>vap</sub> ${sgn(iD, 'Heat_of_Vaporization')}, surface tension ${sgn(iD, 'Surface_Tension')}.
+    <b>${varLabelHtml(models[iS])}</b>: density ${sgn(iS, 'Density')}, ΔH<sub>vap</sub> ${sgn(iS, 'Heat_of_Vaporization')}, surface tension ${sgn(iS, 'Surface_Tension')}.
+    Dipole is zero (no charges), so it is not listed.`;
+}
+
+// XLSX of the Scheme1 DMSO Variations table
+function downloadVariationXlsx() {
+  if (!window.XLSX) { alert('XLSX library not loaded. Check your internet connection.'); return; }
+  const models = FINAL_MODELS?.DMSO || [];
+  if (!models.length) { alert('final_models.json not loaded.'); return; }
+  const LBL = { Density:'Density', Heat_of_Vaporization:'Heat of Vap.', Surface_Tension:'Surf. Tension' };
+  const UN  = { Density:'g/cm3', Heat_of_Vaporization:'kcal/mol', Surface_Tension:'dyn/cm' };
+  const DEC = { Density: 4, Heat_of_Vaporization: 3, Surface_Tension: 3 };
+  const temps = Object.keys(models[0].temps);
+  const hdr = ['Variation'];
+  temps.forEach(T => { VAR_PROPS.forEach(p => hdr.push(`${T} ${LBL[p]} (${UN[p]})`)); hdr.push(`${T} Mean Err (%)`); });
+  const tgt = ['Experimental Target'];
+  temps.forEach(T => { VAR_PROPS.forEach(p => tgt.push(models[0].temps[T][p].target.toFixed(DEC[p]))); tgt.push('—'); });
+  const rows = models.map(m => {
+    const s = finalModelStats(m), r = [m.label];
+    temps.forEach(T => {
+      VAR_PROPS.forEach(p => { const d = s[T][p]; r.push(`${d.mean.toFixed(DEC[p])} ± ${d.std.toFixed(DEC[p])} (${d.err.toFixed(2)}%)`); });
+      const me = s[T].mean_err; r.push(`${me.mean.toFixed(2)} ± ${me.std.toFixed(2)}%`);
+    });
+    return r;
+  });
+  const note = variationNote(models).replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+  const strip = x => String(x).replace(/<[^>]+>/g, '');
+  const pHdr = ['Parameter', 'Unit', ...models.map(m => m.label), 'Status'];
+  const pRows = VAR_PARAM_ROWS.map(([lbl, unit, get]) => [strip(lbl), unit, ...models.map(m => get(m)), paramStatus(models, get)]);
+  const ws = XLSX.utils.aoa_to_sheet([hdr, tgt, ...rows, [], [note], [], ['Force-field parameters'], pHdr, ...pRows]);
+  ws['!cols'] = [{ wch: 24 }, ...Array(hdr.length - 1).fill({ wch: 28 })];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Scheme1 DMSO variations');
+  XLSX.writeFile(wb, 'MD_Results_DMSO_Scheme1_variations_100ns.xlsx');
+}
 let currentMol = null;
 let currentView = 'results';
 
@@ -575,6 +661,7 @@ async function loadData() {
     if (!r.ok) throw new Error('HTTP ' + r.status);
     DATA = await r.json();
     if (ro.ok) OPT_DATA = await ro.json();
+    try { const rf = await fetch('final_models.json'); if (rf.ok) FINAL_MODELS = await rf.json(); } catch (e) { FINAL_MODELS = null; }
     init();
   } catch(e) {
     document.getElementById('loader').innerHTML = `<div class="error-msg">Failed to load data: ${e.message}</div>`;
@@ -1309,6 +1396,10 @@ function renderOptRuns() {
         const tt = thickTop;
 
         PROPS.forEach((prop, pi) => {
+          if (prop === 'Dipole_Moment' && (MD_HIDE_DIPOLE[familyName] || []).includes(key)) {
+            dataRows += `<td style="${pi===0?lb:tt}color:#bbb" title="Dipole moment not reported">—</td>`;
+            return;
+          }
           const vals = mols.map(m => {
             const v = results[m]?.[temp]?.[key]?.simulated?.[prop];
             return (v !== null && v !== undefined && !isNaN(v)) ? v : null;
@@ -1396,6 +1487,106 @@ function renderOptRuns() {
     </div>`;
   }
 
+  // Separate table: Scheme1 DMSO variations (final_models.json), mean ± std over 3 independent 100 ns MD runs
+  function buildVariationTable() {
+    const models = FINAL_MODELS?.DMSO || [];
+    if (!models.length) return '';
+    const vtemps = Object.keys(models[0].temps);
+    let hdr1 = `<th rowspan="2" style="text-align:left;vertical-align:bottom;min-width:152px;border-right:2px solid #888;padding-bottom:6px">Variation</th>`;
+    vtemps.forEach(T => {
+      hdr1 += `<th colspan="${VAR_PROPS.length + 1}" style="border-left:2px solid #888;border-bottom:1px solid #999;font-size:11px;letter-spacing:.04em">${T}</th>`;
+    });
+    let hdr2 = '';
+    vtemps.forEach(T => {
+      VAR_PROPS.forEach((p, pi) => {
+        hdr2 += `<th style="${pi===0?'border-left:2px solid #888;':''}font-size:9px;min-width:90px;font-weight:600">${PROP_LABEL[p]}<span class="pub-th-unit">${PROP_UNIT[p]}</span></th>`;
+      });
+      hdr2 += `<th style="font-size:9px;min-width:68px;font-weight:600">Mean Err<span class="pub-th-unit">(%)</span></th>`;
+    });
+    let tgtRow = `<tr style="background:#f2f6fb">
+      <td style="border-right:2px solid #888;border-bottom:2px solid #666;font-weight:bold;font-style:italic;font-size:10.5px;color:#334;padding-left:6px">Target</td>`;
+    vtemps.forEach(T => {
+      VAR_PROPS.forEach((p, pi) => {
+        tgtRow += `<td style="${pi===0?'border-left:2px solid #888;':''}border-bottom:2px solid #666;font-weight:bold;font-size:10.5px;color:#1a3a6b">${models[0].temps[T][p].target.toFixed(PROP_DEC[p])}</td>`;
+      });
+      tgtRow += `<td style="border-bottom:2px solid #666;color:#aaa;font-size:10px">—</td>`;
+    });
+    tgtRow += `</tr>`;
+    let rows = '';
+    models.forEach(m => {
+      const s = finalModelStats(m);
+      rows += `<tr style="background:rgba(20,155,70,0.05)">
+        <td style="border-right:2px solid #888;font-weight:bold;font-size:12px;padding-left:6px">${varLabelHtml(m)}</td>`;
+      vtemps.forEach(T => {
+        VAR_PROPS.forEach((p, pi) => {
+          const d = s[T][p], dec = PROP_DEC[p];
+          const tip = d.values.map((v, i) => `MD run ${i+1}: ${v.toFixed(dec)} (${d.errs[i].toFixed(2)}%)`).join('\n');
+          rows += `<td style="${pi===0?'border-left:2px solid #888;':''}font-size:11px;cursor:default" title="${tip}">
+            <div style="font-weight:600;white-space:nowrap">${d.mean.toFixed(dec)} ± ${d.std.toFixed(dec)}</div>
+            <div style="font-size:9px;${errColorStyle(d.err)}">(${d.err.toFixed(2)}%)</div>
+          </td>`;
+        });
+        const me = s[T].mean_err;
+        const meTip = me.values.map((v, i) => `MD run ${i+1}: ${v.toFixed(2)}%`).join('\n');
+        rows += `<td style="font-size:11px;cursor:default" title="${meTip}">
+          <div style="font-weight:bold;white-space:nowrap;${errColorStyle(me.mean)}">${me.mean.toFixed(2)} ± ${me.std.toFixed(2)}%</div>
+        </td>`;
+      });
+      rows += `</tr>`;
+    });
+    return `<hr class="pub-separator">
+    <div class="pub-mol-section">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
+        <div class="pub-mol-label">Scheme1 DMSO Variations</div>
+        <button onclick="downloadVariationXlsx()"
+          style="padding:5px 14px;border:1px solid #888;border-radius:4px;background:#f0f4f8;font-size:11px;cursor:pointer;font-family:Arial,sans-serif">
+          ⬇ Download XLSX
+        </button>
+      </div>
+      <div class="pub-table-wrap">
+      <table class="pub-table">
+        <thead>
+          <tr>${hdr1}</tr>
+          <tr>${hdr2}</tr>
+        </thead>
+        <tbody>
+          ${tgtRow}
+          ${rows}
+        </tbody>
+      </table>
+      </div>
+      <div class="pub-note" style="font-style:normal;font-size:11px;line-height:1.5;color:#333">${variationNote(models)}</div>
+      ${buildVariationParamTable(models)}
+    </div>`;
+  }
+
+  // Force-field parameters of the variations, as a compact table
+  function buildVariationParamTable(models) {
+    const th = 'font-size:9px;font-weight:600;padding:4px 14px';
+    let hdr = `<th style="${th};text-align:left;border-right:2px solid #888">Parameter</th><th style="${th}">Unit</th>`;
+    models.forEach(m => { hdr += `<th style="${th}">${varLabelHtml(m)}</th>`; });
+    hdr += `<th style="${th}">Status</th>`;
+    const body = VAR_PARAM_ROWS.map(([lbl, unit, get]) => {
+      const st = paramStatus(models, get);
+      return `<tr style="background:${st === 'fixed' ? '#f7f7f7' : 'rgba(20,155,70,0.05)'}">
+        <td style="text-align:left;font-weight:600;padding:3px 14px;border-right:2px solid #888">${lbl}</td>
+        <td style="padding:3px 14px;color:#444">${unit}</td>
+        ${models.map(m => `<td style="padding:3px 14px;font-weight:600">${fmtParam(get(m))}</td>`).join('')}
+        <td style="padding:3px 14px;color:${st === 'fixed' ? '#666' : '#0a6a35'}">${st}</td>
+      </tr>`;
+    }).join('');
+    return `<div style="font-weight:bold;font-size:12px;margin:14px 0 6px;font-family:Arial,sans-serif">Force-field parameters</div>
+      <div class="pub-table-wrap">
+      <table class="pub-table" style="width:auto">
+        <thead><tr>${hdr}</tr></thead>
+        <tbody>${body}</tbody>
+      </table>
+      </div>
+      <div class="pub-note" style="font-style:normal;font-size:11px;color:#333">
+        Bond: V = K<sub>b</sub>(b − b<sub>0</sub>)². LJ pairs use ε<sub>ij</sub> = √(ε<sub>i</sub>ε<sub>j</sub>) and R<sub>min,ij</sub> = R<sub>min,i</sub>/2 + R<sub>min,j</sub>/2, except MS2–OCB, which uses NBFIX. All bead charges are 0.
+      </div>`;
+  }
+
   return `<div class="pub-tab-wrap md-results-wrap">
   <div class="pub-title">
     Table 2. MD Simulation Results (100 ns) — Simulated Properties vs Experimental Targets
@@ -1414,6 +1605,7 @@ function renderOptRuns() {
     Fork 2/4/8: number of parallel Fork optimization agents. Scheme1/2/3: CG mapping scheme variants.
     Std is the sample standard deviation across the three replicate runs. Simulations run for 100 ns.
   </div>
+  ${buildVariationTable()}
   <hr class="pub-separator">
   <div class="pub-title" style="margin-top:16px;">Error % Summary — Bar Charts</div>
   <div class="pub-subtitle">Mean error % averaged across forks &amp; temperatures (left) and across schemes &amp; temperatures (right). Error bars = std across 3 replicate runs.</div>
@@ -1507,6 +1699,7 @@ function downloadMDXlsx(familyName) {
     const row = [`${VER_DISPLAY[verPart] || verPart} / Fork ${swarmPart.split('_')[1]}`];
     temps.forEach(temp => {
       PROPS.forEach(prop => {
+        if (prop === 'Dipole_Moment' && (MD_HIDE_DIPOLE[familyName] || []).includes(key)) { row.push('—'); return; }
         const vals = mols.map(m => { const v = results[m]?.[temp]?.[key]?.simulated?.[prop]; return (v != null && !isNaN(v)) ? v : null; });
         const errs = mols.map(m => { const e = results[m]?.[temp]?.[key]?.errors?.[prop]; return (e != null && !isNaN(e)) ? e : null; });
         const meanV = calcMean(vals), stdV = calcStd(vals), meanErr = calcMean(errs);

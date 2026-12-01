@@ -1,0 +1,161 @@
+{
+ "generated_by": "make_final_models.py",
+ "DMSO": [
+  {
+   "key": "good_density",
+   "label": "Good density",
+   "prm": "DMSO/Swarm_8/Final_V0/DMSO_CG_final.prm",
+   "runs": "v0_nodummy",
+   "params": {
+    "MS2_OCB_kb": 162.2,
+    "MS2_OCB_bl": 1.279,
+    "MS2_OCB_epsilon": -0.398,
+    "MS2_OCB_rmin": 4.939,
+    "OCB_epsilon": -0.298,
+    "OCB_rminby2": 2.656,
+    "MS2_epsilon": -0.7001,
+    "MS2_rminby2": 2.3969
+   },
+   "masses": {
+    "MS2": 47.095,
+    "OCB": 31.034
+   },
+   "charges": {
+    "MS2": 0.0,
+    "OCB": 0.0
+   },
+   "temps": {
+    "298K": {
+     "Density": {
+      "values": [
+       1.08319,
+       1.08315,
+       1.08291
+      ],
+      "target": 1.095
+     },
+     "Heat_of_Vaporization": {
+      "values": [
+       8.68749,
+       8.682,
+       8.62428
+      ],
+      "target": 12.648
+     },
+     "Surface_Tension": {
+      "values": [
+       42.9985,
+       43.0834,
+       43.2004
+      ],
+      "target": 42.09
+     }
+    },
+    "323K": {
+     "Density": {
+      "values": [
+       1.06233,
+       1.06248,
+       1.06248
+      ],
+      "target": 1.0702
+     },
+     "Heat_of_Vaporization": {
+      "values": [
+       8.48018,
+       8.4995,
+       8.50878
+      ],
+      "target": 12.4
+     },
+     "Surface_Tension": {
+      "values": [
+       39.8335,
+       40.0949,
+       39.9479
+      ],
+      "target": 40.05
+     }
+    }
+   }
+  },
+  {
+   "key": "good_st",
+   "label": "Good surface tension",
+   "prm": "DMSO/Swarm_8/Final_V1_AD30/DMSO_CG_final_AD30.prm",
+   "runs": "v1_AD_100ns/AD30",
+   "params": {
+    "MS2_OCB_kb": 13.4947,
+    "MS2_OCB_bl": 1.5529,
+    "MS2_OCB_epsilon": -0.5316,
+    "MS2_OCB_rmin": 4.5595,
+    "OCB_epsilon": -0.5215,
+    "OCB_rminby2": 2.8183,
+    "MS2_epsilon": -0.7001,
+    "MS2_rminby2": 2.3969
+   },
+   "masses": {
+    "MS2": 47.095,
+    "OCB": 31.034
+   },
+   "charges": {
+    "MS2": 0.0,
+    "OCB": 0.0
+   },
+   "temps": {
+    "298K": {
+     "Density": {
+      "values": [
+       1.02111,
+       1.02101,
+       1.02093
+      ],
+      "target": 1.095
+     },
+     "Heat_of_Vaporization": {
+      "values": [
+       9.79312,
+       9.83477,
+       9.86367
+      ],
+      "target": 12.648
+     },
+     "Surface_Tension": {
+      "values": [
+       42.4997,
+       42.9366,
+       42.9239
+      ],
+      "target": 42.09
+     }
+    },
+    "323K": {
+     "Density": {
+      "values": [
+       1.00166,
+       1.00123,
+       1.00111
+      ],
+      "target": 1.0702
+     },
+     "Heat_of_Vaporization": {
+      "values": [
+       9.65003,
+       9.68099,
+       9.61299
+      ],
+      "target": 12.4
+     },
+     "Surface_Tension": {
+      "values": [
+       40.4193,
+       40.5963,
+       40.2841
+      ],
+      "target": 40.05
+     }
+    }
+   }
+  }
+ ]
+}
